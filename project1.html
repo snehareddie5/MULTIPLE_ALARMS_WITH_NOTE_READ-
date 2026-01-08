@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart Alarm App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #eef2f7;
+  padding: 20px;
+}
+h1 { text-align: center; }
+
+.container {
+  max-width: 600px;
+  margin: auto;
+  background: white;
+  padding: 20px;
+  border-radius: 10px;
+}
+
+button {
+  width: 100%;
+  padding: 10px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+
+.primary {
+  background: #1f3c88;
+  color: white;
+  font-size: 16px;
+}
+
+.hidden { display: none; }
+
+label {
+  font-weight: bold;
+  margin-top: 10px;
+  display: block;
+}
+
+input, textarea, select {
+  width: 100%;
+  padding: 8px;
+  margin-top: 5px;
+}
+
+.days {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+}
+
+li {
+  background: #f0f4f8;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 5px;
+}
+
+.countdown {
+  font-size: 14px;
+  color: #1f3c88;
+  margin-top: 5px;
+}
+
+.controls {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.controls button { width: 33%; }
+.snooze { background: orange; }
+.stop { background: red; color: white; }
+.delete { background: gray; color: white; }
+
+#emptyState {
+  text-align: center;
+  padding: 40px;
+  color: #777;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Smart Alarm App</h1>
+
+<div class="container">
+
+<!-- HOME VIEW -->
+<div id="homeView">
+  <button class="primary" onclick="openForm()">➕ Add Alarm</button>
+
+  <div id="emptyState">
+    <p style="font-size:18px;">No alarms added yet</p>
+    <p>Relax until you add one</p>
+  </div>
+
+  <ul id="alarmList"></ul>
+
+  <audio id="bgMusic" loop>
+    <source src="song.mp3" type="audio/mpeg">
+  </audio>
+</div>
+
+<!-- FORM VIEW -->
+<div id="formView" class="hidden">
+  <button onclick="closeForm()">← Back</button>
+
+  <label>Alarm Type</label>
+  <select id="alarmType" onchange="updateAlarmUI()">
+    <option value="once">One Time</option>
+    <option value="daily">Daily</option>
+    <option value="weekly">Weekly</option>
+  </select>
+
+  <div id="dateField">
+    <label>Date</label>
+    <input type="date" id="alarmDate">
+  </div>
+
+  <label>Time</label>
+  <input type="time" id="alarmTime">
+
+  <div id="weeklyField">
+    <label>Weekly Days</label>
+    <div class="days">
+      <label><input type="checkbox" value="0"> Sun</label>
+      <label><input type="checkbox" value="1"> Mon</label>
+      <label><input type="checkbox" value="2"> Tue</label>
+      <label><input type="checkbox" value="3"> Wed</label>
+      <label><input type="checkbox" value="4"> Thu</label>
+      <label><input type="checkbox" value="5"> Fri</label>
+      <label><input type="checkbox" value="6"> Sat</label>
+    </div>
+  </div>
+
+  <label>Alarm Note</label>
+  <textarea id="alarmNote"></textarea>
+
+  <label>Snooze Interval (minutes)</label>
+  <input type="number" id="snoozeInterval" value="5">
+
+  <label>Maximum Snoozes</label>
+  <input type="number" id="snoozeLimit" value="3">
+
+  <button class="primary" onclick="addAlarm()">Save Alarm</button>
+</div>
+
+</div>
+
+<script>
+const homeView = document.getElementById("homeView");
+const formView = document.getElementById("formView");
+const alarmList = document.getElementById("alarmList");
+const dateField = document.getElementById("dateField");
+const weeklyField = document.getElementById("weeklyField");
+const emptyState = document.getElementById("emptyState");
+const bgMusic = document.getElementById("bgMusic");
+
+let alarms = [];
+let speakInterval = null;
+
+/* ---------- VIEW ---------- */
+function openForm() {
+  homeView.classList.add("hidden");
+  formView.classList.remove("hidden");
+  updateAlarmUI();
+}
+
+function closeForm() {
+  formView.classList.add("hidden");
+  homeView.classList.remove("hidden");
+}
+
+/* ---------- UI LOGIC ---------- */
+function updateAlarmUI() {
+  dateField.classList.add("hidden");
+  weeklyField.classList.add("hidden");
+
+  if (alarmType.value === "once") dateField.classList.remove("hidden");
+  if (alarmType.value === "weekly") weeklyField.classList.remove("hidden");
+}
+
+/* ---------- ADD ALARM ---------- */
+function addAlarm() {
+  if (!alarmTime.value || !alarmNote.value) {
+    alert("Time and note required");
+    return;
+  }
+
+  alarms.push({
+    type: alarmType.value,
+    date: alarmDate.value,
+    time: alarmTime.value,
+    days: [...document.querySelectorAll(".days input:checked")].map(d => +d.value),
+    note: alarmNote.value,
+    snoozeInterval: +snoozeInterval.value,
+    snoozeLimit: +snoozeLimit.value,
+    snoozeCount: 0,
+    ringing: false,
+    active: true
+  });
+
+  closeForm();
+  displayAlarms();
+}
+
+/* ---------- DISPLAY ---------- */
+function displayAlarms() {
+  alarmList.innerHTML = "";
+
+  if (alarms.length === 0) {
+    emptyState.style.display = "block";
+    bgMusic.play().catch(()=>{});
+    return;
+  }
+
+  emptyState.style.display = "none";
+  bgMusic.pause();
+  bgMusic.currentTime = 0;
+
+  alarms.forEach((a,i)=>{
+    alarmList.innerHTML += `
+      <li>
+        <b>${a.type.toUpperCase()}</b> | ${a.time}<br>
+        ${a.note}
+        <div class="countdown" id="cd-${i}"></div>
+        <div class="controls">
+          <button class="snooze" onclick="snooze(${i})">Snooze</button>
+          <button class="stop" onclick="stopAlarm(${i})">Stop</button>
+          <button class="delete" onclick="deleteAlarm(${i})">Delete</button>
+        </div>
+      </li>`;
+  });
+}
+
+/* ---------- COUNTDOWN ---------- */
+function updateCountdowns() {
+  alarms.forEach((a,i)=>{
+    const el = document.getElementById(`cd-${i}`);
+    if (!el || a.ringing || !a.active) return;
+
+    const now = new Date();
+    const target = new Date();
+    target.setHours(...a.time.split(":"));
+    target.setSeconds(0);
+    if (target < now) target.setDate(target.getDate()+1);
+
+    const diff = target - now;
+    el.textContent =
+      `⏳ Rings in ${Math.floor(diff/3600000)}h ` +
+      `${Math.floor(diff%3600000/60000)}m ` +
+      `${Math.floor(diff%60000/1000)}s`;
+  });
+}
+
+/* ---------- ALARM ---------- */
+function triggerAlarm(i) {
+  const a = alarms[i];
+  if (a.ringing) return;
+
+  a.ringing = true;
+  speakInterval = setInterval(()=>{
+    speechSynthesis.cancel();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(a.note));
+  },3000);
+}
+
+function snooze(i) {
+  const a = alarms[i];
+  if (a.snoozeCount >= a.snoozeLimit) return;
+
+  clearInterval(speakInterval);
+  speechSynthesis.cancel();
+
+  a.snoozeCount++;
+  a.ringing = false;
+
+  const now = new Date();
+  now.setMinutes(now.getMinutes()+a.snoozeInterval);
+  a.time = now.toTimeString().slice(0,5);
+}
+
+function stopAlarm(i) {
+  clearInterval(speakInterval);
+  speechSynthesis.cancel();
+  alarms[i].active = false;
+  alarms[i].ringing = false;
+}
+
+function deleteAlarm(i) {
+  stopAlarm(i);
+  alarms.splice(i,1);
+  displayAlarms();
+}
+
+/* ---------- LOOP ---------- */
+setInterval(()=>{
+  const now = new Date();
+  const time = now.toTimeString().slice(0,5);
+  const date = now.toISOString().slice(0,10);
+  const day = now.getDay();
+
+  alarms.forEach((a,i)=>{
+    if (!a.active || a.ringing || a.time !== time) return;
+
+    if (
+      (a.type==="once" && a.date===date) ||
+      a.type==="daily" ||
+      (a.type==="weekly" && a.days.includes(day))
+    ) {
+      triggerAlarm(i);
+      if (a.type==="once") a.active=false;
+    }
+  });
+
+  updateCountdowns();
+},1000);
+
+displayAlarms();
+</script>
+
+</body>
+</html>
